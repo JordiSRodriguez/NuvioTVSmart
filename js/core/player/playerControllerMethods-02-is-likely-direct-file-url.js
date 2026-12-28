@@ -1,3 +1,4 @@
+import { timePlayerEvent } from "../diagnostics/startupDelayLog.js";
 import { isWebOsCompanionServiceAvailable } from "../../platform/webos/webosCompanionService.js";
 import * as internals from "./playerController.js";
 
@@ -158,7 +159,7 @@ export function createPlayerControllerMethods02() {
                 legacyEvent.initCustomEvent(eventName, false, false, detail || null);
                 return legacyEvent;
               })();
-        this.video.dispatchEvent(event);
+        timePlayerEvent(eventName, () => this.video.dispatchEvent(event));
       } catch (_) {
         // Ignore synthetic event failures.
       }

@@ -1,4 +1,5 @@
 import { wrapAvPlayForTrace } from "./avplayCallTrace.js";
+import { timeAvPlayCalls } from "../../diagnostics/startupDelayLog.js";
 
 function getAvplayApi() {
   const webapis = globalThis.webapis;
@@ -15,7 +16,7 @@ function getAvplayApi() {
   // webapis.avplay object (not the legacy DOM element) so seek failures can
   // show the native call sequence. Normal playback uses the native object.
   const traceEnabled = globalThis.__NUVIO_DEBUG_TIZEN_AVPLAY__ === true;
-  return traceEnabled && avplay === webapis?.avplay ? wrapAvPlayForTrace(avplay) : avplay;
+  return traceEnabled && avplay === webapis?.avplay ? wrapAvPlayForTrace(timeAvPlayCalls(avplay)) : timeAvPlayCalls(avplay);
 }
 
 function createEngine(name) {

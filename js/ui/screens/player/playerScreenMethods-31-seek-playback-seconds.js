@@ -1,3 +1,4 @@
+import { logLoadingScreen } from "../../../core/diagnostics/startupDelayLog.js";
 import { syncHtmlSubtitleClearance } from "./subtitleOverlayClearance.js";
 import * as internals from "./playerScreenContext.js";
 
@@ -222,7 +223,9 @@ export function createPlayerScreenMethods31() {
       if (clearingBlackoutOnOverlayHide) {
         overlay.classList.add("playback-ready");
       }
+      const loadingScreenChanged = overlay.classList.contains("hidden") === showStartupOverlay;
       overlay.classList.toggle("hidden", !showStartupOverlay);
+      if (loadingScreenChanged) logLoadingScreen(showStartupOverlay);
       if (clearingBlackoutOnOverlayHide) {
         this.clearHdrTransitionBlackout?.();
         setTimeout(() => overlay.classList.remove("playback-ready"), 250);
