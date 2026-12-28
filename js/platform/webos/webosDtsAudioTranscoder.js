@@ -346,6 +346,16 @@ function poll(controller, state) {
           if (data.superseded) return;
           if (data.type === "ready" || data.type === "progress") {
             state.heap = data.heap;
+            if (data.load != null && performance.now() - (state.loadLoggedAt || 0) > 20000) {
+              state.loadLoggedAt = performance.now();
+              console.warn("[2562] conversion load", {
+                load: Number(data.load.toFixed(2)),
+                format: state.format,
+                audioSeconds: Math.round(data.outputBytes / (state.bitrate * 125)),
+                waitSeconds: Math.round(data.waitMs / 1000),
+                positionSeconds: Math.round(state.lastPosition || 0)
+              });
+            }
             return;
           }
           if (data.error || data.ret !== 0)
@@ -357,7 +367,8 @@ function poll(controller, state) {
           g: currentGeneration,
           downmix: state.downmix,
           format: state.format,
-          bitrate: state.bitrate
+          bitrate: state.bitrate,
+          cpuBudget: 0.95
         });
       }
       if (!video.paused && performance.now() - lastProgress > 30000)
