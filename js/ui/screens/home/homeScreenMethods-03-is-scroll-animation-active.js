@@ -111,10 +111,7 @@ export function createHomeScreenMethods03() {
       if (this.layoutMode === "modern") {
         return MODERN_HOME_CONSTANTS.trackEdgePadding;
       }
-      if (this.layoutMode === "grid") {
-        return 24;
-      }
-      return 48;
+      return 96;
     },
     getCachedModernLandscapePosterMetrics(shell = null) {
       if (this.cachedModernLandscapePosterMetrics) {
@@ -338,10 +335,11 @@ export function createHomeScreenMethods03() {
         globalThis?.document?.documentElement?.classList?.contains("legacy-tizen");
       if (
         (direction === "left" || direction === "right") &&
-        isFastHorizontalNavigationEnabled() &&
+        !legacyTizenTv &&
         !this.isPerformanceConstrained() &&
         !this.isLegacyTvRuntime() &&
-        !legacyTizenTv
+        // Last: it rebuilds every layout preference, on each key repeat.
+        isFastHorizontalNavigationEnabled()
       ) {
         // Match Android TV's fast-horizontal D-pad gate while preserving
         // the existing vertical and constrained-runtime throttles.
