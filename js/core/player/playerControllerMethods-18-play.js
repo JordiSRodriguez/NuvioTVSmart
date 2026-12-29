@@ -77,6 +77,7 @@ export function createPlayerControllerMethods18() {
         cloudSessionToken = null,
         preserveTrackSelections = false,
         forceLocalProxy = false,
+        startPositionSeconds = 0,
         // Resolves the function that opens another version of the file in its place.
         prepareNativeSource = null
       } = {}
@@ -84,6 +85,8 @@ export function createPlayerControllerMethods18() {
       this.cancelProxyRedirectObservation?.();
       this.cancelProxyRedirectObservation = null;
       if (!this.video) return;
+      // Emptying the element reports a clock that must not start a seek of its own.
+      this.nativeStartSeconds = Number(startPositionSeconds) || 0;
       this.stopWebOsDtsAudioTranscode({ resetFailures: true });
       this.stopTizenDtsAudioTranscode({ resetFailures: true });
       this.stopWebOsPlaybackBuffer();
@@ -192,7 +195,13 @@ export function createPlayerControllerMethods18() {
         let tizenAvPlayFallbackForProxyUnavailable = false;
         const canUseTizenPlaybackProxy =
           Platform.isTizen() && (this.canUseAvPlay() || preferredEngine === "hls.js" || preferredEngine === "native-hls");
-        const playbackProxy = canUseTizenPlaybackProxy ? TizenPlaybackProxy : Platform.isWebOS() ? WebOsPlaybackProxy : hasVidaaRuntime() && !isInlineHls ? VidaaPlaybackProxy : null;
+        const playbackProxy = canUseTizenPlaybackProxy
+          ? TizenPlaybackProxy
+          : Platform.isWebOS()
+            ? WebOsPlaybackProxy
+            : hasVidaaRuntime() && !isInlineHls
+              ? VidaaPlaybackProxy
+              : null;
         const isTizenAvPlayVod =
           Platform.isTizen() &&
           preferredEngine === this.getPlatformAvplayEngineName() &&
@@ -471,6 +480,9 @@ export function createPlayerControllerMethods18() {
           Platform.isTizen() && preferredEngine === this.getPlatformAvplayEngineName()
             ? { url: requestedUrl, viaLocalProxy: routedThroughLocalProxy }
             : null;
+        if (preferredEngine !== "native-file") {
+          this.nativeStartSeconds = 0;
+        }
         if (preferredEngine === this.getPlatformAvplayEngineName()) {
           const avplayStarted = this.playWithAvPlay(playbackUrl, requestHeaders, sourceType, playToken);
           if (!avplayStarted) {
@@ -586,15 +598,19 @@ export function createPlayerControllerMethods18() {
           }
           const isWebOsEngineFsPlayback = Platform.isWebOS() && this.isEngineFsPlaybackUrl(playbackUrl);
           const isWebOsMatroskaPlayback = Platform.isWebOS() && this.normalizeMimeType(sourceType) === "video/x-matroska";
-          const shouldStageWebOsNativePlayback = isWebOsEngineFsPlayback || isWebOsMatroskaPlayback;
+          const startsAtPosition = Platform.isWebOS() && this.nativeStartSeconds > 0 && !this.currentClearKeys;
+          const shouldStageWebOsNativePlayback = isWebOsEngineFsPlayback || isWebOsMatroskaPlayback || startsAtPosition;
           if (shouldStageWebOsNativePlayback) {
             // Match Stremio's webOS startup order: src -> mediaId -> load -> play.
-            this.applyWebOsStagedNativeSource(playbackUrl, "native-file");
-            await this.prepareWebOsStagedNativePlayback(playToken, playbackUrl);
+            this.applyWebOsStagedNativeSource(playbackUrl, "native-file", this.nativeStartSeconds);
+            if (!this.nativeStartSeconds) {
+              await this.prepareWebOsStagedNativePlayback(playToken, playbackUrl);
+            }
             if (!this.isPlaybackRequestActive(playToken, playbackUrl)) {
               return;
             }
           } else {
+            this.nativeStartSeconds = 0;
             this.applyNativeSource(playbackUrl, sourceType || null, "native-file");
           }
           this.attemptVideoPlay({
