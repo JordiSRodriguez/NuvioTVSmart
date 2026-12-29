@@ -442,9 +442,9 @@ test("the intro plays while Home loads and never waits for it", () => {
   key(13);
   key(10009);
   assert.equal(blocked, 1);
-  assert.equal(requests[0].src, undefined);
-  endLaunchHold(timers);
   assert.equal(requests[0].src, "assets/brand/splash.webp");
+  assert.equal(requests[0].parentNode, null);
+  endLaunchHold(timers);
   assert.equal(requests[0].parentNode, splash);
   requests[0].onload();
   assert.equal(splash.className, "is-launch-intro is-launch-intro-playing");
@@ -527,7 +527,7 @@ test("a failed or timed-out image cannot restart the intro", () => {
     });
     guard.ready();
     endLaunchHold(timers);
-    if (timeout) timers.at(-1).callback();
+    if (timeout) timers.find((timer) => timer.delay === 3000).callback();
     else requests[0].onerror();
     assert.equal(guard.isSplashVisible(), false);
     requests[0].onload();
@@ -656,4 +656,48 @@ test("unsupported device controls are never covered by launch artwork", () => {
   guard.runCompatibilityGate(options, () => {});
   assert.equal(document.getElementById("nuvio-startup-splash"), null);
   assert.equal(buttons(document)[0].textContent, "Close");
+});
+
+test("an animation that loads during the hold plays as soon as the hold ends", () => {
+  const { document, timers, requests } = createHarness({
+    launchIntro: true,
+    userAgent: MODERN_TV
+  });
+  const splash = document.getElementById("nuvio-startup-splash");
+  requests[0].onload();
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-animate");
+  assert.equal(requests[0].parentNode, null);
+  endLaunchHold(timers);
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-playing");
+});
+
+function loadedScripts(document) {
+  return document.body.children.filter((child) => child.tagName === "SCRIPT");
+}
+
+test("the app bundle starts after the first intro frame, or at once without an intro", () => {
+  const { document, guard, timers } = createHarness({ launchIntro: true, userAgent: MODERN_TV });
+  guard.loadScript("app.bundle.js");
+  assert.equal(loadedScripts(document).length, 0);
+  endLaunchHold(timers);
+  assert.equal(loadedScripts(document).length, 0);
+  timers.find((timer) => timer.delay === 100).callback();
+  assert.deepEqual(
+    loadedScripts(document).map((script) => script.src),
+    ["app.bundle.js"]
+  );
+
+  const plain = createHarness({ userAgent: MODERN_TV });
+  plain.guard.loadScript("app.bundle.js");
+  assert.equal(loadedScripts(plain.document).length, 1);
+});
+
+test("an animation that fails during the hold does not keep the app from starting", () => {
+  const { document, guard, requests } = createHarness({
+    launchIntro: true,
+    userAgent: MODERN_TV
+  });
+  guard.loadScript("app.bundle.js");
+  requests[0].onerror();
+  assert.equal(loadedScripts(document).length, 1);
 });
