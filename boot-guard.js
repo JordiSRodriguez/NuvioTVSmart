@@ -1272,19 +1272,15 @@
     },
 
     writeAppBundleScript: function writeAppBundleScript(defer) {
-      if (!afterLaunchHold) {
-        writeRuntimeScript(resolveAppBundle(), defer);
-        return;
-      }
-      // The deferred scripts before it (core-js, env) have run by then.
-      document.addEventListener("DOMContentLoaded", function onStartupScriptsReady() {
-        whenLaunchHoldEnds(function loadAppBundle() {
-          loadScript(resolveAppBundle());
-        });
-      });
+      writeRuntimeScript(resolveAppBundle(), defer);
     },
 
-    loadScript: loadScript,
+    // The TV packages load the app bundle with this.
+    loadScript: function loadScriptAfterLaunchHold(source) {
+      whenLaunchHoldEnds(function loadHeldScript() {
+        loadScript(source);
+      });
+    },
 
     isActive: function isActive() {
       return active;
