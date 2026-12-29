@@ -2,6 +2,7 @@ import * as internals from "./streamScreen.js";
 
 export function createStreamScreenMethods04() {
   const {
+    Router,
     streamRepository,
     PluginManager,
     PLUGIN_REPOSITORY_TYPES,
@@ -156,6 +157,22 @@ export function createStreamScreenMethods04() {
           .sort((left, right) => Number(left.orderIndex ?? Number.MAX_SAFE_INTEGER) - Number(right.orderIndex ?? Number.MAX_SAFE_INTEGER));
       };
 
+      const warmPickerImages = (streams) => {
+        setTimeout(() => {
+          // A source that plays by itself never shows the picker: matching its badges
+          // would only delay the player that is opening.
+          if (token !== this.loadToken || Router.getCurrent() !== "stream" || this.autoResumeUiActive || this.directAutoPlayOverlayActive) {
+            return;
+          }
+          void Promise.all([
+            preloadMatchedStreamBadgeImages(streams, badgeSettings),
+            ...(showAddonLogo ? [preloadAddonLogoImages(streams, this.addonLogoLookup)] : [])
+          ]).catch((error) => {
+            console.warn("Stream badge/logo warmup failed", error);
+          });
+        }, 0);
+      };
+
       const displayChunkGroups = async (groups = []) => {
         if (token !== this.loadToken) {
           return;
@@ -164,15 +181,6 @@ export function createStreamScreenMethods04() {
         if (!chunkStreams.length) {
           return;
         }
-        // Android publishes the completed source group before badge/logo work.
-        // Keep those image warmups off the critical path so a slow image or
-        // proxy cannot delay the first usable stream card on Tizen.
-        void Promise.all([
-          preloadMatchedStreamBadgeImages(chunkStreams, badgeSettings),
-          ...(showAddonLogo ? [preloadAddonLogoImages(chunkStreams, this.addonLogoLookup)] : [])
-        ]).catch((error) => {
-          console.warn("Stream badge/logo warmup failed", error);
-        });
         this.streams = mergeStreamItems(this.streams, chunkStreams);
         if (this.p2pWarmUpToken !== token) {
           // The player resolves torrents through debrid first; only those debrid
@@ -212,6 +220,10 @@ export function createStreamScreenMethods04() {
         // from the streams available when its wait window expires. The list
         // itself is already source-ordered by sortStreamsByAddonOrder().
         this.maybeAutoPlayStream();
+        // Android publishes the completed source group before badge/logo work.
+        // Keep those image warmups off the critical path so a slow image or
+        // proxy cannot delay the first usable stream card on Tizen.
+        warmPickerImages(chunkStreams);
       };
 
       const queueChunkGroups = (groups = []) => {
@@ -264,12 +276,7 @@ export function createStreamScreenMethods04() {
           return key && !existingKeys.has(key);
         });
         if (missingStreams.length) {
-          void Promise.all([
-            preloadMatchedStreamBadgeImages(missingStreams, badgeSettings),
-            ...(showAddonLogo ? [preloadAddonLogoImages(missingStreams, this.addonLogoLookup)] : [])
-          ]).catch((error) => {
-            console.warn("Stream badge/logo warmup failed", error);
-          });
+          warmPickerImages(missingStreams);
           this.streams = mergeStreamItems(this.streams, missingStreams);
         }
         markSuccessfulSources(this.streams.map((stream) => stream.addonName));

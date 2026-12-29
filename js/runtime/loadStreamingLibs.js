@@ -99,9 +99,12 @@ export async function loadStreamingLibs({ hls = true, dash = true } = {}) {
 // waits for the add-ons anyway. Warming the libraries at startup parsed ~1-2 MB
 // of script while Home was still filling its rows and taking key presses.
 // Constrained TVs keep loading each library when playback asks for it.
-export function warmStreamingLibsForPlayback(profile = getTvRuntimePerformanceProfile()) {
+export function warmStreamingLibsForPlayback(
+  profile = getTvRuntimePerformanceProfile(),
+  { stillNeeded } = {}
+) {
   if (!profile.isPerformanceConstrained) {
-    warmStreamingLibs({ delayMs: 600 });
+    warmStreamingLibs({ delayMs: 600, stillNeeded });
   }
 }
 
@@ -118,7 +121,9 @@ export function warmStreamingLibs(options = {}) {
     void loadStreamingLibs({ dash: supportsDashRuntime() });
   };
   setTimeout(() => {
-    if (STREAMING_LIBS.every((entry) => entry.isLoaded())) {
+    // Playback that started by itself has already loaded what its source needs.
+    const needed = typeof options?.stillNeeded !== "function" || options.stillNeeded();
+    if (!needed || STREAMING_LIBS.every((entry) => entry.isLoaded())) {
       streamingLibsWarmupScheduled = false;
       return;
     }

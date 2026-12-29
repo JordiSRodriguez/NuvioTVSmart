@@ -23,7 +23,10 @@ export function createStreamScreenMethods03() {
     async mount(params = {}, navigationContext = {}) {
       streamRepository.setLocalPluginSearchPaused(false);
       this.container = document.getElementById("stream");
-      warmStreamingLibsForPlayback();
+      // A source that plays by itself is opening already: only the picker has time to spare.
+      warmStreamingLibsForPlayback(undefined, {
+        stillNeeded: () => Router.getCurrent() === "stream" && !this.autoResumeUiActive && !this.directAutoPlayFlowEnabled
+      });
       ScreenUtils.show(this.container);
       this.params = params || {};
       this.bindStreamParty();

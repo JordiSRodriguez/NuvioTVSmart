@@ -261,3 +261,28 @@ test("opening the sources screen warms the libraries only on capable TVs", async
     harness.restore();
   }
 });
+
+test("a source that already plays by itself does not load the other libraries", async () => {
+  const harness = createHarness();
+  try {
+    const { warmStreamingLibsForPlayback } = await import("./loadStreamingLibs.js?auto-play=1");
+    let pickerVisible = false;
+    const warm = () =>
+      warmStreamingLibsForPlayback(
+        { isPerformanceConstrained: false },
+        { stillNeeded: () => pickerVisible }
+      );
+    warm();
+    harness.advanceTime(600);
+    await harness.flushMicrotasks();
+    assert.equal(harness.appendedScripts.length, 0);
+
+    pickerVisible = true;
+    warm();
+    harness.advanceTime(600);
+    await harness.flushMicrotasks();
+    assert.ok(harness.appendedScripts.length > 0, "the picker warms them again");
+  } finally {
+    harness.restore();
+  }
+});

@@ -18,14 +18,14 @@ test("Detail mount does not preload stream badge images", async () => {
   assert.equal(badgePreloadCall.test(mountSource), false);
 });
 
-test("Streams flow still warms matched badge images before rendering rows", async () => {
+test("Streams flow still warms matched badge images, unless a source plays by itself", async () => {
   const loadStreamsSource = await read("./streamScreenMethods-04-load-streams.js");
-  assert.equal(
-    loadStreamsSource.includes("preloadMatchedStreamBadgeImages(chunkStreams, badgeSettings)"),
-    true
+  assert.match(loadStreamsSource, /warmPickerImages\(chunkStreams\)/);
+  assert.match(loadStreamsSource, /warmPickerImages\(missingStreams\)/);
+  const warmup = loadStreamsSource.slice(
+    loadStreamsSource.indexOf("const warmPickerImages"),
+    loadStreamsSource.indexOf("const displayChunkGroups")
   );
-  assert.equal(
-    loadStreamsSource.includes("preloadMatchedStreamBadgeImages(missingStreams, badgeSettings)"),
-    true
-  );
+  assert.match(warmup, /autoResumeUiActive \|\| this\.directAutoPlayOverlayActive[\s\S]*return;/);
+  assert.match(warmup, /preloadMatchedStreamBadgeImages\(streams, badgeSettings\)/);
 });
