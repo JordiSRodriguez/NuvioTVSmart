@@ -663,15 +663,20 @@ async function enterWithLastProfile({ restoreWebOsRoute = false } = {}) {
 
 // The cached lock state says the last profile has no PIN and the splash still
 // covers the screen: the only thing left to wait for is the live answer.
-function canEnterBehindSplash() {
+function canEnterBehindSplash(profiles) {
   const guard = globalThis.NuvioBootGuard;
   if (
     typeof guard?.holdSplash !== "function" ||
     !guard.isSplashVisible?.() ||
-    hasSelectedProfileThisSession ||
-    !ProfileManager.isRememberLastProfileEnabled() ||
-    !ProfileManager.hasEverSelectedProfile()
+    hasSelectedProfileThisSession
   ) {
+    return false;
+  }
+  // The same two cases that skip the picker in shouldShowProfileSelection().
+  const skipsPicker =
+    profiles.length <= 1 ||
+    (ProfileManager.isRememberLastProfileEnabled() && ProfileManager.hasEverSelectedProfile());
+  if (!skipsPicker) {
     return false;
   }
   const cachedPinStates = ProfileSyncService.getCachedProfileLockStates();
@@ -682,8 +687,7 @@ function canEnterBehindSplash() {
 
 async function routeAfterAuthentication() {
   loginTrace("authenticated route begin", { currentRoute: Router.getCurrent() || "" });
-  await ProfileManager.getProfiles();
-  if (canEnterBehindSplash()) {
+  if (canEnterBehindSplash(await ProfileManager.getProfiles())) {
     const guard = globalThis.NuvioBootGuard;
     const profileId = ProfileManager.getActiveProfileId();
     await enterBehindSplash({
