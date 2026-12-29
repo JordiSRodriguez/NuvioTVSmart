@@ -1,6 +1,7 @@
 import { renderClassicFocusBackdrop, syncClassicFocusGradient } from "./classicFocusGradient.js";
 import { posterLabelsEnabledForLayout } from "../../../data/local/layoutPreferences.js";
 import { ensureHeroMdbListRatings } from "./homeHeroMdbListLoad.js";
+import { scheduleContinueWatchingRestPrefetch } from "./continueWatchingRestPrefetch.js";
 import * as internals from "./homeScreenContext.js";
 import { hasMountedHomeDom, shouldRefreshHomeDomDerivedSetup, updateHomeDom } from "./homeDomUpdate.js";
 import { supportsHomeGridRowWindow } from "./homeRowWindow.js";
@@ -595,6 +596,7 @@ export function createHomeScreenMethods23() {
       if (homeGateReleased && this.layoutMode === "modern") {
         this.scheduleHomeRowCompletion?.();
       }
+      scheduleContinueWatchingRestPrefetch(this);
       const mountedRows = Number(this.navModel?.rows?.length || 0);
       const mountedCards = Number((this.navModel?.rows || []).reduce((total, rowNodes) => total + rowNodes.length, 0));
       logHomePerf("render", {

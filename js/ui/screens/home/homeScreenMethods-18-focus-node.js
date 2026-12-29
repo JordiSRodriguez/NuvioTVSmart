@@ -1,3 +1,4 @@
+import { scheduleContinueWatchingRestPrefetch } from "./continueWatchingRestPrefetch.js";
 import * as internals from "./homeScreenContext.js";
 import {
   createHomeRowWindow,
@@ -148,6 +149,7 @@ export function createHomeScreenMethods18() {
         this.clearFocusedPosterFlowState();
         this.collapseFocusedPoster();
       }
+      scheduleContinueWatchingRestPrefetch(this);
       logHomePerf("focusNode", {
         ms: Number((homePerfNow() - focusStart).toFixed(2)),
         direction: direction || "",

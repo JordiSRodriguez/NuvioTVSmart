@@ -1,3 +1,4 @@
+import { cancelContinueWatchingRestPrefetch } from "./continueWatchingRestPrefetch.js";
 import * as internals from "./homeScreenContext.js";
 import { resetHomeArtworkRescaler } from "../../images/tvPosterRescaler.js";
 import { resetHeroArtworkWorker, resetHeroLogoRescaleCache } from "./homeScreenHelpers-02-extract-release-date-text.js";
@@ -102,6 +103,7 @@ export function createHomeScreenMethods30() {
       this.clearHeroDescriptionAutoScrollTimer?.();
       this.heroDescriptionAutoScroller?.stop();
       this.heroDescriptionScrollHolding = false;
+      cancelContinueWatchingRestPrefetch(this);
       this.cancelPendingHeroFocus();
       this.cancelFocusedPosterFlow();
       this.clearFocusedPosterFlowState();
