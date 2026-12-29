@@ -656,7 +656,15 @@ const { createPlayerScreenMethods15 } =
   await import("../js/ui/screens/player/playerScreenMethods-15-apply-manifest-track-selection.js");
 test("initial live markup never flashes a VOD bar, end time or removed source line", () => {
   let root;
-  globalThis.document = { createElement: () => (root = {}) };
+  globalThis.document = {
+    createElement: () =>
+      (root = {
+        innerHTML: "",
+        insertAdjacentHTML(_position, html) {
+          this.innerHTML += html;
+        }
+      })
+  };
   const s = {
     ...createPlayerScreenMethods15(),
     isExternalFrameMode: () => false,

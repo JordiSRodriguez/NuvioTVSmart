@@ -1,5 +1,6 @@
 import { PlayerController } from "../../../core/player/playerController.js";
-import { openWebOsAudioConversionSource } from "../../../platform/webos/webosDtsAudioTranscoder.js";
+import { discardWebOsAudioConversionSource, openWebOsAudioConversionSource } from "../../../platform/webos/webosDtsAudioTranscoder.js";
+import { localMediaTracksRepository } from "../../../data/repository/localMediaTracksRepository.js";
 import { USENET_UNAVAILABLE_BADGE } from "../../../core/usenet/usenetRelease.js";
 import { StreamLinkCacheStore, activeStreamLinkProfile } from "../../../data/local/streamLinkCacheStore.js";
 import { SimklAuthService } from "../../../data/repository/simklAuthService.js";
@@ -12,6 +13,8 @@ import {
 } from "../../../data/repository/simklRewatchMode.js";
 import { SimklRewatchMode, TraktSettingsStore } from "../../../data/local/traktSettingsStore.js";
 import * as internals from "./streamScreen.js";
+
+const TRACK_LIST_HEAD_START_MS = 300;
 
 export function createStreamScreenMethods10() {
   const {
@@ -304,12 +307,30 @@ export function createStreamScreenMethods10() {
 
       if (loadToken !== this.loadToken || Router.getCurrent() !== "stream" || profileId !== activeStreamLinkProfile()) return;
       const filename = selected.behaviorHints?.filename || selected.raw?.behaviorHints?.filename;
-      if (PlayerController.mayNeedWebOsAudioConversion(filename)) openWebOsAudioConversionSource(selected.url, resumePositionMs / 1000);
+      if (PlayerController.mayNeedWebOsAudioConversion(filename)) {
+        openWebOsAudioConversionSource(selected.url, resumePositionMs / 1000);
+        // The player chooses the track to convert before drawing its screen, when it
+        // finds this list ready.
+        const tracks = localMediaTracksRepository.getTracks(selected.url, { filename }).catch(() => []);
+        await Promise.race([tracks, new Promise((resolve) => setTimeout(resolve, TRACK_LIST_HEAD_START_MS))]);
+      } else if (resumePositionMs > 0 || !(Number(resumeProgressPercent) > 0)) {
+        await PlayerController.openNativeSourceEarly(selected.url, {
+          startSeconds: resumePositionMs / 1000,
+          filename,
+          requestHeaders: selected.behaviorHints?.proxyHeaders?.request || selected.raw?.behaviorHints?.proxyHeaders?.request || {}
+        });
+      }
+      if (loadToken !== this.loadToken || Router.getCurrent() !== "stream" || profileId !== activeStreamLinkProfile()) {
+        discardWebOsAudioConversionSource();
+        PlayerController.releaseEarlyNativeSource();
+        return;
+      }
       // Android auto-play navigates with popUpTo(Stream, inclusive = true): the
       // source list leaves the back stack, so Back from the player reaches the
       // screen playback started from rather than the source screen.
       const playerNavigationOptions = autoSelected ? { dropCurrentRoute: true, replaceHistory: true } : undefined;
-      Router.navigate(
+      const early = PlayerController.earlyNativeSource;
+      const opened = Router.navigate(
         "player",
         {
           streamUrl: selected.url || selected.externalUrl || null,
@@ -368,6 +389,13 @@ export function createStreamScreenMethods10() {
         },
         playerNavigationOptions
       );
+      if (early) {
+        // Back while the player's code was loading: the player never got the source.
+        const releaseUnused = () => {
+          if (Router.getCurrent() !== "player") PlayerController.releaseEarlyNativeSource(early);
+        };
+        void Promise.resolve(opened).then(releaseUnused, releaseUnused);
+      }
     },
     refreshStreams() {
       this.streamVirtualFocusReset = true;

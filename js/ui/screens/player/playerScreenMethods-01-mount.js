@@ -205,6 +205,12 @@ export function createPlayerScreenMethods01() {
       this.audioGainNode = null;
       this.audioMediaSource = null;
 
+      if (initialStreamUrl && !this.isExternalFrameMode()) {
+        await this.startDirectConversionEarly?.();
+        if (!this.isActiveMountToken(mountToken)) {
+          return;
+        }
+      }
       this.renderPlayerUi();
       this.bindPlayerExitCleanup();
       if (!this.isExternalFrameMode()) {

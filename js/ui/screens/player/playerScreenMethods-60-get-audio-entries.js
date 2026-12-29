@@ -1,3 +1,4 @@
+import { openWebOsAudioConversionSource } from "../../../platform/webos/webosDtsAudioTranscoder.js";
 import * as internals from "./playerScreenContext.js";
 import { hasWebOsAudioConversionFailed } from "./playerScreenHelpers-04-format-subtitle-codec-label.js";
 import { withTizenConvertibleAudioEntries } from "./tizenDtsAudioEntries.js";
@@ -299,6 +300,10 @@ export function createPlayerScreenMethods60() {
         entries = this.getAudioEntries();
       }
       const selectedEntry = entries.findIndex((entry) => entry.selected);
+      // Have the encoder and the file's headers ready for the track the viewer picks.
+      if (Environment.isWebOS() && entries.some((entry) => entry.canTryAudioConversion)) {
+        openWebOsAudioConversionSource(this.getTrackProbeUrl());
+      }
       this.audioDialogIndex = Math.max(0, selectedEntry >= 0 ? selectedEntry : 0);
       this.setControlsVisible(true, { focus: false });
       this.renderSubtitleDialog();

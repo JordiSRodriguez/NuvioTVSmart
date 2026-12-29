@@ -75,7 +75,12 @@ function createStreamScreen({ autoSelected = false, navigationCalls = [] } = {})
   const screen = {
     ...loadFactory(stream10Source, "createStreamScreenMethods10", internals, {
       activeStreamLinkProfile: () => "profile",
-      PlayerController: { mayNeedWebOsAudioConversion: () => false },
+      discardWebOsAudioConversionSource() {},
+      PlayerController: {
+        mayNeedWebOsAudioConversion: () => false,
+        async openNativeSourceEarly() {},
+        releaseEarlyNativeSource() {}
+      },
       SimklAuthService: { isAuthenticated: () => false },
       SimklSyncService: {},
       SimklRewatchConsent: {},

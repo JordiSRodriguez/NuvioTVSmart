@@ -455,10 +455,13 @@ export function createPlayerControllerMethods18() {
 
         this.teardownAdaptiveInstances();
         this.teardownAvPlay();
-        Array.from(this.video.querySelectorAll("source")).forEach((node) => node.remove());
-        this.video.pause();
-        this.video.removeAttribute("src");
-        this.video.load();
+        const openedEarly = this.takeEarlyNativeSource(playbackUrl, preferredEngine);
+        if (!openedEarly) {
+          Array.from(this.video.querySelectorAll("source")).forEach((node) => node.remove());
+          this.video.pause();
+          this.video.removeAttribute("src");
+          this.video.load();
+        }
         this.resetNativeMediaState();
         if (this.playbackTeardownPendingToken === playToken) {
           this.playbackTeardownPendingToken = 0;
@@ -600,7 +603,15 @@ export function createPlayerControllerMethods18() {
           const isWebOsMatroskaPlayback = Platform.isWebOS() && this.normalizeMimeType(sourceType) === "video/x-matroska";
           const startsAtPosition = Platform.isWebOS() && this.nativeStartSeconds > 0 && !this.currentClearKeys;
           const shouldStageWebOsNativePlayback = isWebOsEngineFsPlayback || isWebOsMatroskaPlayback || startsAtPosition;
-          if (shouldStageWebOsNativePlayback) {
+          if (openedEarly === "original") {
+            this.playbackEngine = "native-file";
+            // After play(): until then the clock at 0 would look like a start at 0:00.
+            setTimeout(() => {
+              if (this.isPlaybackRequestActive(playToken, playbackUrl)) {
+                this.replayEarlyMediaEvents();
+              }
+            }, 0);
+          } else if (shouldStageWebOsNativePlayback) {
             // Match Stremio's webOS startup order: src -> mediaId -> load -> play.
             this.applyWebOsStagedNativeSource(playbackUrl, "native-file", this.nativeStartSeconds);
             if (!this.nativeStartSeconds) {

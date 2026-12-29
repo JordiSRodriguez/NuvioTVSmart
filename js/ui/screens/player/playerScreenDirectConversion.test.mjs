@@ -32,6 +32,8 @@ function createScreen({ filename = "Film.DTS-HD.MA.mkv", restore = null, option 
   return {
     ...createPlayerScreenDirectConversionMethods(),
     pendingPlaybackRestore: restore,
+    isActiveMountToken: () => true,
+    getEmbeddedAudioTrackByEmbeddedIndex: () => null,
     applied: null,
     getCurrentStreamFilenameHint: () => filename,
     getTrackProbeUrl: () => "http://example.test/film.mkv",
@@ -118,4 +120,12 @@ test("the original language has to be known before the choice is certain", async
   const remembered = createScreen();
   remembered.findRememberedAudioOption = () => convertible;
   assert.ok(await remembered.prepareDirectAudioConversion());
+});
+
+test("leaving while the track list loads prepares nothing", async () => {
+  const screen = createScreen({ restore: { timeSeconds: 885 }, option: convertible });
+  screen.isActiveMountToken = () => false;
+  assert.equal(await screen.prepareDirectAudioConversion(), null);
+  assert.equal(probes, 1);
+  assert.equal(screen.preparedDirectConversion, null);
 });

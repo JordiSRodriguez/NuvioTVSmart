@@ -108,7 +108,10 @@ test("a prepared seek fails only when the conversion stops advancing", async (t)
   const warnings = [];
   console.warn = (...args) => warnings.push(args);
   globalThis.Worker = class {
-    postMessage() {}
+    // The worker hands over its compiled module first: that is no result.
+    postMessage() {
+      this.onmessage({ data: { type: "module", module: {} } });
+    }
     terminate() {}
   };
   let processed = 0;

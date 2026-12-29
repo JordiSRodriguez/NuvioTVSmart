@@ -3,7 +3,21 @@ let compiled=null;
 // page covers the rest. The load falls as the engine optimizes the decoder: an LG TV
 // went from 0.69 to 0.41 on DTS (#2562), a 2019 Samsung stays at 0.8 on TrueHD (#2103).
 const CPU_BUDGET=0.95;
-const compile=async(base)=>{if(!compiled)compiled=await WebAssembly.compile(await (await fetch(base+'/audio-transcode/assets/ffmpeg-core.wasm')).arrayBuffer())};
+let compiling=null;
+const compile=(base)=>{if(!compiling){compiling=(async()=>{compiled=await WebAssembly.compile(await (await fetch(base+'/audio-transcode/assets/ffmpeg-core.wasm')).arrayBuffer());
+ // The page keeps the module: the engine's optimized code lives with it, so the next
+ // conversion does not start again from the slow version.
+ postMessage({type:'module',module:compiled})})();compiling.catch(()=>{compiling=null})}return compiling};
+const createCore=async(base,follow)=>{
+ importScripts(base+'/audio-transcode/assets/ffmpeg-core.js');
+ const options={mainScriptUrlOrBlob:base+'/audio-transcode/assets/ffmpeg-core.js#'+btoa(JSON.stringify({wasmURL:base+'/audio-transcode/assets/ffmpeg-core.wasm'}))};
+ // follow: one worker serves every generation, so compile the module once.
+ if(follow){await compile(base);options.instantiateWasm=(imports,done)=>{WebAssembly.instantiate(compiled,imports).then((instance)=>done(instance,compiled));return{}}}
+ return createFFmpegCore(options);
+};
+// The page can start the worker before it knows what to convert: the encoder it
+// leaves ready serves the first generation.
+let prepared=null;
 const run=async(base,path,g,downmix,format,follow,bitrate)=>{
  let core,waitMs=0,reads=0,writes=0,inputBytes=0,outputBytes=0,firstChunk;
  try{
@@ -13,11 +27,7 @@ const run=async(base,path,g,downmix,format,follow,bitrate)=>{
  if(!firstChunk.length)return{ret:0,ms:0,reads:0,writes:0,inputBytes:0,outputBytes:0,heap:0,logs:[]};
  }catch(e){return{error:String(e),superseded:String(e)==='Error: io-409',reads,writes,inputBytes,outputBytes}}
  try{
- importScripts(base+'/audio-transcode/assets/ffmpeg-core.js');
- const options={mainScriptUrlOrBlob:base+'/audio-transcode/assets/ffmpeg-core.js#'+btoa(JSON.stringify({wasmURL:base+'/audio-transcode/assets/ffmpeg-core.wasm'}))};
- // follow: one worker serves every generation, so compile the module once.
- if(follow){await compile(base);options.instantiateWasm=(imports,done)=>{WebAssembly.instantiate(compiled,imports).then((instance)=>done(instance,compiled));return{}}}
- core=await createFFmpegCore(options);const logs=[];core.setLogger(({message})=>{logs.push(message);if(logs.length>8)logs.shift()});
+ const early=prepared;prepared=null;core=(early&&await early)||await createCore(base,follow);const logs=[];core.setLogger(({message})=>{logs.push(message);if(logs.length>8)logs.shift()});
  const inputDev=core.FS.makedev(64,0),outputDev=core.FS.makedev(64,1);let chunk=firstChunk,cursor=0,eof=false;
  const request=(method,route,body)=>{const xhr=new XMLHttpRequest();xhr.open(method,base+path+route,false);xhr.responseType='arraybuffer';xhr.timeout=0;const ioStart=performance.now();xhr.send(body);waitMs+=performance.now()-ioStart;if(xhr.status<200||xhr.status>=300)throw Error('io-'+xhr.status);return new Uint8Array(xhr.response||new ArrayBuffer(0))};
  core.FS.registerDevice(inputDev,{open(s){s.seekable=false},read(s,b,o,n){if(cursor===chunk.length&&!eof){if(outputBytes<bitrate*250)flush();chunk=request('GET','/input?g='+g);cursor=0;reads++;eof=chunk.length===0;}const len=Math.min(n,chunk.length-cursor);b.set(chunk.subarray(cursor,cursor+len),o);cursor+=len;inputBytes+=len;return len;}});
@@ -39,7 +49,9 @@ const nextGeneration=async(base,path,g)=>{
  for(const until=performance.now()+60000;performance.now()<until;){const xhr=new XMLHttpRequest();xhr.open('GET',base+path+'/control',false);xhr.send();if(xhr.status!==200)return 0;const next=Number(JSON.parse(xhr.responseText).g)||0;if(next&&next!==g)return next;await new Promise((r)=>setTimeout(r,g?40:20))}
  return 0;
 };
-onmessage=async({data:{base,path,g,downmix=false,format="dts",follow=false,bitrate=640}})=>{
+onmessage=async({data:{base,path,g,downmix=false,format="dts",follow=false,bitrate=640,module=null}})=>{
+ if(module&&!compiling){compiled=module;compiling=Promise.resolve()}
+ if(!path){prepared=createCore(base,true).catch(()=>null);return}
  if(follow&&!g){await compile(base).catch(()=>{});g=await nextGeneration(base,path,0).catch(()=>0);if(!g)return postMessage({error:'no-generation'});postMessage({type:'generation',g})}
  for(;;){const result=await run(base,path,g,downmix,format,follow,bitrate);if(!follow||!result.superseded)return postMessage(result);const next=await nextGeneration(base,path,g).catch(()=>0);if(!next)return postMessage(result);g=next;postMessage({type:'generation',g})}
 };

@@ -15,11 +15,55 @@ async function companion(method, parameters) {
 // Reads the file, and the part it opens at, while the player opens and finds out which
 // track to convert. An older service does not know the method: the conversion then
 // reads the file by itself.
+let sourceOpened = false;
 export function openWebOsAudioConversionSource(url, startSeconds = 0) {
   if (!/^https?:/i.test(String(url || ""))) return;
+  sourceOpened = true;
   void companion("audioTranscodeOpen", { url, startSeconds }).catch(() => {});
+  void prepareWorker().catch(() => {});
+}
+// The service starts converting while the page draws the player. The conversion that
+// asks for the same track at the same position takes this one.
+let preparedConversion = null;
+const conversionKey = ({ url, trackNumber, trackIndex, hideIncompatible, startSeconds }) =>
+  JSON.stringify([url, trackNumber, trackIndex, hideIncompatible, startSeconds]);
+export async function prepareWebOsAudioConversion(controller, parameters) {
+  releasePreparedConversion();
+  const created = companion("audioTranscodeCreate", parameters);
+  const entry = { key: conversionKey(parameters), created };
+  preparedConversion = entry;
+  try {
+    const [conversion, base] = await Promise.all([created, localServiceBase()]);
+    if (preparedConversion !== entry) return;
+    runPreparedWorker(base, conversion);
+    await controller.openConvertedSourceEarly(
+      parameters.url,
+      `${base}${conversion.path}/media.mkv`,
+      parameters.startSeconds
+    );
+  } catch (_) {
+    // The conversion that takes this entry reports the failure.
+  }
+}
+function releasePreparedConversion() {
+  const entry = preparedConversion;
+  preparedConversion = null;
+  entry?.created.then(({ id }) => id && companion("audioTranscodeStop", { id })).catch(() => {});
+}
+function createConversion(parameters) {
+  const entry = preparedConversion;
+  if (entry?.key === conversionKey(parameters)) {
+    preparedConversion = null;
+    return entry.created;
+  }
+  releasePreparedConversion();
+  return companion("audioTranscodeCreate", parameters);
 }
 export function discardWebOsAudioConversionSource() {
+  if (!sourceOpened && !preparedConversion && !preparedWorker) return;
+  sourceOpened = false;
+  releasePreparedConversion();
+  releasePreparedWorker();
   void companion("audioTranscodeOpen", {}).catch(() => {});
 }
 async function localServiceBase() {
@@ -28,6 +72,84 @@ async function localServiceBase() {
   if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base))
     throw new Error("Local audio service unavailable");
   return base;
+}
+// Loading and compiling the encoder takes most of the time to the first converted
+// second: do it while the player opens.
+const PREPARED_WORKER_TTL_MS = 30000;
+let preparedWorker = null;
+// Compiled once and shared by every worker, with what the engine optimized in it.
+let converterModule = null;
+function keepConverterModule(data) {
+  if (data?.type === "module") converterModule = data.module;
+}
+function createWorker(base) {
+  const url = URL.createObjectURL(
+    new Blob([`importScripts(${JSON.stringify(`${base}/audio-transcode/assets/worker.js`)});`], {
+      type: "application/javascript"
+    })
+  );
+  try {
+    return new Worker(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+function releasePreparedWorker() {
+  const entry = preparedWorker;
+  preparedWorker = null;
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  entry.worker?.terminate();
+}
+async function prepareWorker() {
+  releasePreparedWorker();
+  if (typeof WebAssembly !== "object" || typeof Worker !== "function") return;
+  const entry = { worker: null, base: "", timer: null };
+  preparedWorker = entry;
+  const base = await localServiceBase();
+  if (preparedWorker !== entry) return;
+  entry.base = base;
+  entry.worker = createWorker(base);
+  entry.worker.onerror = () => {
+    if (preparedWorker === entry) releasePreparedWorker();
+  };
+  entry.worker.onmessage = ({ data }) => keepConverterModule(data);
+  entry.worker.postMessage({ base, module: converterModule });
+  entry.timer = setTimeout(() => {
+    if (preparedWorker === entry) releasePreparedWorker();
+  }, PREPARED_WORKER_TTL_MS);
+}
+// Until the conversion takes the worker, its messages wait here.
+function runPreparedWorker(base, conversion) {
+  const entry = preparedWorker;
+  if (!entry?.worker || entry.base !== base) return;
+  entry.path = conversion.path;
+  entry.messages = [];
+  entry.worker.onmessage = ({ data }) => {
+    keepConverterModule(data);
+    entry.messages.push(data);
+  };
+  entry.worker.postMessage(workerJob(base, conversion.path, conversionFormat(conversion)));
+}
+function takePreparedWorker(base, path) {
+  const entry = preparedWorker;
+  if (!entry?.worker || entry.base !== base || (entry.path && entry.path !== path)) {
+    releasePreparedWorker();
+    return null;
+  }
+  preparedWorker = null;
+  clearTimeout(entry.timer);
+  return entry;
+}
+function conversionFormat(created) {
+  return {
+    downmix: created.downmix === true,
+    format: ["truehd", "flac"].includes(created.format) ? created.format : "dts",
+    bitrate: Number(created.bitrate) || 640
+  };
+}
+function workerJob(base, path, { downmix, format, bitrate }) {
+  return { base, path, g: 0, downmix, format, bitrate, follow: true, module: converterModule };
 }
 // The service holds one session: a DTS conversion replaces this one, so a
 // return to the unconverted file opens it again.
@@ -61,6 +183,10 @@ function playableOriginalUrl(controller, originalUrl) {
 // webOS MKV playback needs the app's staged order (src -> mediaId -> load);
 // reloading the local service stream directly skips it and is refused on webOS 6.
 async function loadWebOsMkvSource(controller, url, startSeconds = 0) {
+  if (controller.takeEarlyConvertedSource?.(url)) {
+    controller.replayEarlyMediaEvents();
+    return;
+  }
   controller.resetNativeMediaState();
   if (
     typeof controller.applyWebOsStagedNativeSource === "function" &&
@@ -325,17 +451,8 @@ async function fallback(controller, state, error) {
 // One worker follows every generation. Starting another one for each seek waited
 // for the next poll, for its start and for the engine to optimize the decoder again.
 function startWorker(controller, state) {
-  const url = URL.createObjectURL(
-    new Blob(
-      [`importScripts(${JSON.stringify(`${state.base}/audio-transcode/assets/worker.js`)});`],
-      { type: "application/javascript" }
-    )
-  );
-  try {
-    state.worker = new Worker(url);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const prepared = takePreparedWorker(state.base, state.path);
+  state.worker = prepared?.worker || createWorker(state.base);
   const worker = state.worker;
   worker.onerror = (event) => {
     if (active(controller, state) && state.worker === worker)
@@ -343,6 +460,7 @@ function startWorker(controller, state) {
   };
   worker.onmessage = ({ data }) => {
     if (!active(controller, state) || state.worker !== worker) return;
+    keepConverterModule(data);
     if (data.type === "generation") state.workerGeneration = data.g;
     if (data.type === "ready" || data.type === "progress") state.heap = data.heap;
     if (data.type) return;
@@ -355,15 +473,8 @@ function startWorker(controller, state) {
     worker.terminate();
     state.worker = null;
   };
-  worker.postMessage({
-    base: state.base,
-    path: state.path,
-    g: 0,
-    downmix: state.downmix,
-    format: state.format,
-    bitrate: state.bitrate,
-    follow: true
-  });
+  if (prepared?.messages) prepared.messages.forEach((data) => worker.onmessage({ data }));
+  else worker.postMessage(workerJob(state.base, state.path, state));
 }
 function poll(controller, state) {
   startWorker(controller, state);
@@ -439,6 +550,8 @@ export function createWebOsDtsAudioMethods() {
         this.isLikelyUnsupportedWebOsAudioTrackDescription(name.replace(/flac|opus/gi, ""))
       );
     },
+    // Playback ended, maybe before it began: what was being prepared for it goes too.
+    discardWebOsAudioConversionSource,
     isWebOsDtsAudioBuffering() {
       const state = this.webOsDtsAudioState;
       return (
@@ -597,7 +710,7 @@ export function createWebOsDtsAudioMethods() {
             throw new Error("Audio conversion unavailable");
           const base = localServiceBase();
           base.catch(() => {});
-          const created = await companion("audioTranscodeCreate", {
+          const created = await createConversion({
             url: originalUrl,
             trackNumber: Number(track.sourceTrackId) || 0,
             trackIndex: targetIndex,
@@ -613,9 +726,7 @@ export function createWebOsDtsAudioMethods() {
           }
           state.id = created.id;
           state.path = created.path;
-          state.downmix = created.downmix === true;
-          state.format = ["truehd", "flac"].includes(created.format) ? created.format : "dts";
-          state.bitrate = Number(created.bitrate) || 640;
+          Object.assign(state, conversionFormat(created));
           state.sourceTrackIndex = created.trackIndex;
           state.listedIndex = created.listedIndex;
           state.listedCount = created.listedCount;

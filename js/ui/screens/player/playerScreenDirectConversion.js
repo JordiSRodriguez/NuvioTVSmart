@@ -1,7 +1,11 @@
-import { discardWebOsAudioConversionSource } from "../../../platform/webos/webosDtsAudioTranscoder.js";
+import {
+  discardWebOsAudioConversionSource,
+  prepareWebOsAudioConversion
+} from "../../../platform/webos/webosDtsAudioTranscoder.js";
 import * as internals from "./playerScreenContext.js";
 
 const TRACK_LIST_MAX_WAIT_MS = 2500;
+const EARLY_CONVERSION_MAX_WAIT_MS = 500;
 
 // A file whose preferred audio needs converting was opened twice: as it is, only to
 // find that out and stop, and then converted. Read its track list first and, when
@@ -19,16 +23,29 @@ export function createPlayerScreenDirectConversionMethods() {
     // Resolves the function that starts the conversion in place of the original
     // source, or null when playback has to start the usual way.
     async prepareDirectAudioConversion() {
-      const start = await this.resolveDirectAudioConversion();
-      if (
-        !start &&
-        PlayerController.mayNeedWebOsAudioConversion(this.getCurrentStreamFilenameHint())
-      )
-        discardWebOsAudioConversionSource();
+      const early = this.earlyDirectConversion;
+      this.earlyDirectConversion = null;
+      const start = await (early || this.resolveDirectAudioConversion());
+      if (!start) discardWebOsAudioConversionSource();
       return start;
+    },
+    // Drawing the whole player keeps the page busy for about half a second. Show its
+    // loading screen, and leave the converted file opening before drawing the rest.
+    async startDirectConversionEarly() {
+      this.earlyDirectConversion = null;
+      if (!PlayerController.mayNeedWebOsAudioConversion(this.getCurrentStreamFilenameHint()))
+        return;
+      PlayerController.playbackEngine = "native-file";
+      this.renderPlayerLoadingShell();
+      this.earlyDirectConversion = this.resolveDirectAudioConversion().catch(() => null);
+      await Promise.race([
+        this.earlyDirectConversion.then(() => this.preparedDirectConversion),
+        new Promise((resolve) => setTimeout(resolve, EARLY_CONVERSION_MAX_WAIT_MS))
+      ]);
     },
     async resolveDirectAudioConversion() {
       this.directConversionStartSeconds = null;
+      this.preparedDirectConversion = null;
       const restore = this.pendingPlaybackRestore;
       const startSeconds = Number(restore?.timeSeconds || 0);
       const positionUnknown = Boolean(
@@ -36,6 +53,7 @@ export function createPlayerScreenDirectConversionMethods() {
       );
       const filename = this.getCurrentStreamFilenameHint();
       const probeUrl = this.getTrackProbeUrl();
+      const mountToken = this.playerMountToken;
       if (
         !Environment.isWebOS() ||
         // Most names end here, without waiting for the TV's answer below.
@@ -53,7 +71,12 @@ export function createPlayerScreenDirectConversionMethods() {
         return null;
       }
       const tracks = await this.readTracksBeforePlayback(probeUrl, filename);
-      if (!tracks?.length || this.getTrackProbeUrl() !== probeUrl) {
+      // The viewer may have left meanwhile.
+      if (
+        !tracks?.length ||
+        this.getTrackProbeUrl() !== probeUrl ||
+        !this.isActiveMountToken(mountToken)
+      ) {
         return null;
       }
       // webOS 6 refuses an MKV that declares these (#2085): the original has to fail
@@ -82,6 +105,15 @@ export function createPlayerScreenDirectConversionMethods() {
       ) {
         return null;
       }
+      const trackIndex = option.entry.embeddedAudioTrackIndex;
+      const track = this.getEmbeddedAudioTrackByEmbeddedIndex(trackIndex) || option.entry.track;
+      this.preparedDirectConversion = prepareWebOsAudioConversion(PlayerController, {
+        url: probeUrl,
+        trackNumber: Number(track?.sourceTrackId) || 0,
+        trackIndex,
+        hideIncompatible: false,
+        startSeconds: Math.max(0, startSeconds || 0)
+      });
       return () => {
         this.directConversionStartSeconds = Number.isFinite(startSeconds)
           ? Math.max(0, startSeconds)

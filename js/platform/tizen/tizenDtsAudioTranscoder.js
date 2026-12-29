@@ -261,8 +261,8 @@ function poll(controller, state) {
           if (!active(controller, state)) return;
           state.lastWorker = data;
           if (data.type === "generation") state.workerGeneration = data.g;
-          if (data.type === "ready" || data.type === "progress" || data.type === "generation")
-            return;
+          // Only a message without a type ends the conversion.
+          if (data.type) return;
           if (data.error || data.ret !== 0)
             return void fallback(controller, state, `worker: ${data.error || `exit ${data.ret}`}`);
           // End of the file: a later seek starts a new generation and worker.

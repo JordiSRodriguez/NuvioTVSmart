@@ -177,6 +177,8 @@ export function createPlayerControllerMethods19() {
       this.stopWebOsPlaybackKeepAlive();
       this.stopWebOsServiceKeepAlive();
       if (!this.video) return;
+      this.discardWebOsAudioConversionSource?.();
+      this.releaseEarlyNativeSource?.();
 
       this.stopProgressSaving();
       this.cancelProgressSyncAfterSeek();

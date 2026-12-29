@@ -69,37 +69,29 @@ export function createPlayerScreenMethods15() {
       this.schedulePlaybackStallGuard();
       this.setControlsVisible(true, { focus: false });
     },
-    renderPlayerUi() {
-      this.uiRefs = null;
-      this.lastUiTickState = null;
-      this.renderedSubtitleAutoSyncStatusMarkup = "";
-      this.container.querySelector("#playerUiRoot")?.remove();
-
+    createPlayerUiRoot() {
       const root = document.createElement("div");
       root.id = "playerUiRoot";
       root.className = "player-ui-root";
       root.tabIndex = -1;
-
-      if (this.isExternalFrameMode()) {
-        root.innerHTML = `
-            <div class="player-external-frame-shell">
-              <iframe
-                class="player-external-frame"
-                src="${escapeHtml(this.externalFrameUrl)}"
-                title="${escapeHtml(this.params.playerTitle || "Trailer")}"
-                allow="autoplay; encrypted-media; picture-in-picture"
-                referrerpolicy="strict-origin-when-cross-origin"
-                allowfullscreen
-                scrolling="no"
-              ></iframe>
-            </div>
-          `;
-      } else {
-        const isLivePlayback = this.isLivePlayback();
-        const header = this.getPlayerHeaderData();
-        const loadingMeta = this.getLoadingOverlayMeta();
-        const osdClockEnabled = Boolean(PlayerSettingsStore.get().osdClockEnabled);
-        root.innerHTML = `
+      return root;
+    },
+    // The loading screen alone. renderPlayerUi() adds the rest to the same root.
+    renderPlayerLoadingShell() {
+      this.uiRefs = null;
+      this.playerLoadingShell = null;
+      this.container.querySelector("#playerUiRoot")?.remove();
+      if (PlayerSettingsStore.get().loadingOverlayEnabled === false) {
+        return;
+      }
+      const root = this.createPlayerUiRoot();
+      root.innerHTML = this.renderPlayerLoadingOverlay();
+      this.container.appendChild(root);
+      this.playerLoadingShell = root;
+    },
+    renderPlayerLoadingOverlay() {
+      const loadingMeta = this.getLoadingOverlayMeta();
+      return `
             <div id="playerLoadingOverlay" class="player-loading-overlay">
               ${renderPlayerLoadingBackdrop(loadingMeta.backdropUrl)}
               <div class="player-loading-gradient"></div>
@@ -123,7 +115,43 @@ export function createPlayerScreenMethods15() {
                 <div class="player-loading-status hidden"></div>
               </div>
             </div>
+          `;
+    },
+    renderPlayerUi() {
+      this.uiRefs = null;
+      this.lastUiTickState = null;
+      this.renderedSubtitleAutoSyncStatusMarkup = "";
+      const shell = this.playerLoadingShell?.isConnected && !this.isExternalFrameMode() ? this.playerLoadingShell : null;
+      this.playerLoadingShell = null;
+      if (!shell) {
+        this.container.querySelector("#playerUiRoot")?.remove();
+      }
+      const root = shell || this.createPlayerUiRoot();
 
+      if (this.isExternalFrameMode()) {
+        root.innerHTML = `
+            <div class="player-external-frame-shell">
+              <iframe
+                class="player-external-frame"
+                src="${escapeHtml(this.externalFrameUrl)}"
+                title="${escapeHtml(this.params.playerTitle || "Trailer")}"
+                allow="autoplay; encrypted-media; picture-in-picture"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allowfullscreen
+                scrolling="no"
+              ></iframe>
+            </div>
+          `;
+      } else {
+        const isLivePlayback = this.isLivePlayback();
+        const header = this.getPlayerHeaderData();
+        const osdClockEnabled = Boolean(PlayerSettingsStore.get().osdClockEnabled);
+        if (!shell) {
+          root.innerHTML = this.renderPlayerLoadingOverlay();
+        }
+        root.insertAdjacentHTML(
+          "beforeend",
+          `
             <div id="playerBufferingSpinner" class="player-loading-spinner hidden" aria-hidden="true">
               ${renderLoadingIndicator({ className: "player-loading-spinner-ring player-buffering-ring" })}
               <div class="player-loading-status player-loading-spinner-status hidden"></div>
@@ -207,10 +235,13 @@ export function createPlayerScreenMethods15() {
                 </div>
               </div>
             </div>
-          `;
+          `
+        );
       }
 
-      this.container.appendChild(root);
+      if (!shell) {
+        this.container.appendChild(root);
+      }
       this.cachePlayerUiRefs(root);
       if (!this.isExternalFrameMode()) {
         this.syncHdrPresentation?.();
