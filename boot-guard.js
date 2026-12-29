@@ -1275,7 +1275,7 @@
       writeRuntimeScript(resolveAppBundle(), defer);
     },
 
-    // The TV packages load the app bundle with this.
+    // The webOS package (and an updated Vega bundle) load the app with this.
     loadScript: function loadScriptAfterLaunchHold(source) {
       whenLaunchHoldEnds(function loadHeldScript() {
         loadScript(source);
