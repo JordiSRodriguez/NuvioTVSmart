@@ -27,9 +27,10 @@ export function scheduleTrackListRefresh(screen, refresh) {
     return;
   }
   const mountToken = screen.playerMountToken;
+  const playbackUrl = screen.activePlaybackUrl;
   screen.trackListRefreshTimer = setTimeout(() => {
     screen.trackListRefreshTimer = null;
-    if (screen.isActiveMountToken(mountToken)) {
+    if (screen.isActiveMountToken(mountToken) && screen.activePlaybackUrl === playbackUrl) {
       refresh();
     }
   }, 0);

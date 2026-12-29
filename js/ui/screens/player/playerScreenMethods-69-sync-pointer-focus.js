@@ -83,6 +83,8 @@ export function createPlayerScreenMethods69() {
       const audioNode = target?.closest?.("[data-audio-column]");
       if (audioNode && this.audioDialogVisible) {
         this.audioFocusedColumn = audioNode.dataset.audioColumn || "tracks";
+        // The pointer moved the highlight in the page: the next render must draw it.
+        this.renderedAudioDialogMarkup = "";
         const index = Number(audioNode.dataset.audioIndex || 0);
         if (this.audioFocusedColumn === "tracks") {
           this.audioDialogIndex = index;

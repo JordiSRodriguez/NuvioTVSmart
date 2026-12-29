@@ -59,4 +59,23 @@ test("the events of a new track list refresh it once, unless the player was left
   screen.playerMountToken = 2;
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(refreshes, 1);
+  scheduleTrackListRefresh(screen, refresh);
+  screen.activePlaybackUrl = "http://example.test/other.mkv";
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(refreshes, 1, "the tracks of the previous source are not listed for the next");
+});
+
+test("the audio dialog is drawn again after the pointer moved its highlight", async () => {
+  globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.window ??= globalThis;
+  const { PlayerScreen } = await import("./playerScreen.js");
+  const screen = {
+    audioDialogVisible: true,
+    renderedAudioDialogMarkup: "<div>row 1 focused</div>"
+  };
+  const node = { dataset: { audioColumn: "tracks", audioIndex: "2" } };
+  const target = { closest: (selector) => (selector === "[data-audio-column]" ? node : null) };
+  PlayerScreen.syncPointerFocus.call(screen, target);
+  assert.equal(screen.audioDialogIndex, 2);
+  assert.equal(screen.renderedAudioDialogMarkup, "");
 });
