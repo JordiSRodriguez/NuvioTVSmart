@@ -1,4 +1,5 @@
 import * as internals from "./metaDetailsScreenContext.js";
+import { prefetchContinueWatchingPlayback } from "./continueWatchingPrefetch.js";
 
 // Android draws the page as soon as the metadata is ready and applies Trakt,
 // Simkl or MDBList data when it arrives, which "can take long or never finish".
@@ -69,6 +70,7 @@ export function createMetaDetailsScreenMethods03() {
         };
         itemId = canonicalItemId;
       }
+      prefetchContinueWatchingPlayback(this.params);
 
       const loadMeta = async () => {
         const fromAllAddons = () => metaRepository.getMetaFromAllAddons(itemType, itemId);
@@ -236,6 +238,12 @@ export function createMetaDetailsScreenMethods03() {
         this.seriesRatingsBySeason = {};
       } else {
         this.seriesRatingsBySeason = {};
+      }
+      // Playback opens at once: drawing the page and loading its extras would only
+      // hold it back. Back loads the page again (hydrateFromRouteState).
+      if (trackingReady && this.params?.autoOpenContinueWatching && !this.autoOpenedContinueWatchingStream && !this.isBackNavigation) {
+        this.maybeAutoOpenContinueWatchingStream();
+        return;
       }
       this.render(meta);
       this.applyPreferredEpisodeFocus?.();
