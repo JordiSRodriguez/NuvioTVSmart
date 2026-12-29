@@ -5,9 +5,12 @@ const { PlayerSettingsStore } = await import("../../../data/local/playerSettings
 const { createPlayerScreenMethods19 } =
   await import("./playerScreenMethods-19-refresh-loading-overlay-progress.js");
 
-function createScreen(t, { language = "es", contentLanguage = "" } = {}) {
+function createScreen(t, { language = "es", secondary = "none", contentLanguage = "" } = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  t.mock.method(PlayerSettingsStore, "get", () => ({ preferredAudioLanguage: language }));
+  t.mock.method(PlayerSettingsStore, "get", () => ({
+    preferredAudioLanguage: language,
+    secondaryPreferredAudioLanguage: secondary
+  }));
   return {
     ...createPlayerScreenMethods19(),
     requests: 0,
@@ -52,6 +55,12 @@ test("leaving the player drops the request", (t) => {
 
 test("the original audio language needs the answer before playback", (t) => {
   const unknown = createScreen(t, { language: "Original" });
+  unknown.schedulePauseOverlayMeta();
+  assert.equal(unknown.requests, 1);
+});
+
+test("the original language as second choice needs it too", (t) => {
+  const unknown = createScreen(t, { secondary: "original" });
   unknown.schedulePauseOverlayMeta();
   assert.equal(unknown.requests, 1);
 });

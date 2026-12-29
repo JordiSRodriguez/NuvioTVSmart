@@ -277,10 +277,12 @@ export function createPlayerScreenMethods19() {
       return "";
     },
     prefersOriginalAudioLanguage() {
-      return (
-        String(PlayerSettingsStore.get().preferredAudioLanguage || "")
-          .trim()
-          .toLowerCase() === "original"
+      const { preferredAudioLanguage, secondaryPreferredAudioLanguage } = PlayerSettingsStore.get();
+      return [preferredAudioLanguage, secondaryPreferredAudioLanguage].some(
+        (language) =>
+          String(language || "")
+            .trim()
+            .toLowerCase() === "original"
       );
     },
     // The pause screen needs nothing while the title opens, and that is when the TV
