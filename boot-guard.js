@@ -30,6 +30,8 @@
   var launchIntro = null;
   var launchMode = "animate";
   var pendingSplashHide = false;
+  // App bundle waiting for the intro to get on screen; null once it may run.
+  var afterLaunchHold = null;
 
   // Keep in sync with js/data/local/appIconSettings.js: the selected launcher
   // icon picks its matching static frame and animated WebP intro.
@@ -175,6 +177,8 @@
       window.clearTimeout(launchIntro.timer);
       window.removeEventListener("keydown", blockKeysDuringLaunchIntro, true);
       launchIntro = null;
+      // Whatever ended the intro, the app must not keep waiting for it.
+      releaseLaunchHold();
     }
   }
 
@@ -190,6 +194,42 @@
       pendingSplashHide = false;
       hideSplash();
     }
+  }
+
+  // Evaluating the app bundle blocks the main thread for longer than the hold
+  // lasts, so started any earlier it keeps the finished hold on screen and
+  // pushes the whole intro, and Home behind it, back by as much.
+  function whenLaunchHoldEnds(callback) {
+    if (afterLaunchHold) {
+      afterLaunchHold.push(callback);
+    } else {
+      callback();
+    }
+  }
+
+  function releaseLaunchHold() {
+    var callbacks = afterLaunchHold || [];
+    afterLaunchHold = null;
+    for (var index = 0; index < callbacks.length; index += 1) {
+      callbacks[index]();
+    }
+  }
+
+  function afterNextFrame(callback) {
+    var done = false;
+    function run() {
+      if (!done) {
+        done = true;
+        callback();
+      }
+    }
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function afterFrame() {
+        window.setTimeout(run, 0);
+      });
+    }
+    // A hidden page gets no frames.
+    window.setTimeout(run, 100);
   }
 
   function startLaunchIntro() {
@@ -210,7 +250,10 @@
       return;
     }
     var intro = { timer: null };
+    var holdEnded = false;
+    var loaded = false;
     launchIntro = intro;
+    afterLaunchHold = [];
     var image = new window.Image();
     image.className = "nuvio-launch-animation";
     image.alt = "";
@@ -218,7 +261,8 @@
       finishLaunchIntro(intro, false);
     };
     image.onload = function playLaunchIntro() {
-      if (launchIntro !== intro) {
+      loaded = true;
+      if (launchIntro !== intro || !holdEnded) {
         return;
       }
       window.clearTimeout(intro.timer);
@@ -231,10 +275,17 @@
     // Like Android TV, the intro plays while the app loads. Starting it once Home
     // is ready would keep a finished Home covered and the remote blocked.
     intro.timer = window.setTimeout(function loadLaunchAnimation() {
-      intro.timer = window.setTimeout(image.onerror, LAUNCH_LOAD_TIMEOUT_MS);
+      holdEnded = true;
       splash.appendChild(image);
-      image.src = launchArtwork.animation;
+      if (loaded) {
+        image.onload();
+      } else {
+        intro.timer = window.setTimeout(image.onerror, LAUNCH_LOAD_TIMEOUT_MS);
+      }
+      afterNextFrame(releaseLaunchHold);
     }, LAUNCH_HOLD_MS);
+    // Fetched during the hold: it only starts to play once it is on screen.
+    image.src = launchArtwork.animation;
 
     window.addEventListener("keydown", blockKeysDuringLaunchIntro, true);
   }
@@ -1221,7 +1272,16 @@
     },
 
     writeAppBundleScript: function writeAppBundleScript(defer) {
-      writeRuntimeScript(resolveAppBundle(), defer);
+      if (!afterLaunchHold) {
+        writeRuntimeScript(resolveAppBundle(), defer);
+        return;
+      }
+      // The deferred scripts before it (core-js, env) have run by then.
+      document.addEventListener("DOMContentLoaded", function onStartupScriptsReady() {
+        whenLaunchHoldEnds(function loadAppBundle() {
+          loadScript(resolveAppBundle());
+        });
+      });
     },
 
     loadScript: loadScript,
