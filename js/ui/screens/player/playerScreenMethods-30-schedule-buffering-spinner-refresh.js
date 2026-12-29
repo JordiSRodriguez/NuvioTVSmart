@@ -1,5 +1,7 @@
 import * as internals from "./playerScreenContext.js";
 
+const PAUSE_OVERLAY_META_AFTER_START_MS = 1500;
+
 export function createPlayerScreenMethods30() {
   const {
     PlayerController,
@@ -141,6 +143,7 @@ export function createPlayerScreenMethods30() {
         return false;
       }
       this.hasPresentedPlaybackFrame = true;
+      this.schedulePauseOverlayMeta?.({ delayMs: PAUSE_OVERLAY_META_AFTER_START_MS });
       // Android clears the dismissal on each stream's first frame.
       this.resetNextEpisodeCardDismissal();
       const currentStream = this.getCurrentStreamCandidate?.() || null;

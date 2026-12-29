@@ -219,7 +219,7 @@ export function createPlayerScreenMethods01() {
         this.applySubtitlePresentationSettings();
         void this.fetchParentalGuide();
         void this.fetchSkipIntervals();
-        void this.hydratePauseOverlayMeta();
+        this.schedulePauseOverlayMeta();
         void loadPlayerShuffleWatched(this, mountToken);
         void this.loadPostPlayEpisodeMetadata(mountToken);
       }

@@ -252,6 +252,7 @@ function createTestPlayerScreen({ streamCandidates = [], autoPlayNav = true } = 
     fetchSkipIntervals: () => Promise.resolve(),
     fetchParentalGuide: () => Promise.resolve(),
     hydratePauseOverlayMeta: () => Promise.resolve(),
+    schedulePauseOverlayMeta() {},
     loadPostPlayEpisodeMetadata: () => Promise.resolve(),
     buildPauseOverlayMeta: () => ({}),
     buildPlaybackContext: () => ({ requestHeaders: {} }),

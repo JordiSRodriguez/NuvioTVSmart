@@ -3,6 +3,8 @@ import { TmdbService } from "../../../core/tmdb/tmdbService.js";
 import { TmdbMetadataService } from "../../../core/tmdb/tmdbMetadataService.js";
 import { TmdbSettingsStore } from "../../../data/local/tmdbSettingsStore.js";
 
+const PAUSE_OVERLAY_META_MAX_WAIT_MS = 15000;
+
 export function createPlayerScreenMethods19() {
   const {
     PlayerSettingsStore,
@@ -273,6 +275,35 @@ export function createPlayerScreenMethods19() {
         }
       }
       return "";
+    },
+    prefersOriginalAudioLanguage() {
+      return (
+        String(PlayerSettingsStore.get().preferredAudioLanguage || "")
+          .trim()
+          .toLowerCase() === "original"
+      );
+    },
+    // The pause screen needs nothing while the title opens, and that is when the TV
+    // has the least CPU to spare. Only the "original language" audio preference uses
+    // this answer before: without a known language it is asked for right away.
+    schedulePauseOverlayMeta({ delayMs = null } = {}) {
+      const waiting = Boolean(this.pauseOverlayMetaTimer);
+      if (delayMs != null && !waiting) {
+        return;
+      }
+      clearTimeout(this.pauseOverlayMetaTimer);
+      this.pauseOverlayMetaTimer = null;
+      if (delayMs == null && !this.contentLanguage && this.prefersOriginalAudioLanguage()) {
+        void this.hydratePauseOverlayMeta();
+        return;
+      }
+      const mountToken = this.playerMountToken;
+      this.pauseOverlayMetaTimer = setTimeout(() => {
+        this.pauseOverlayMetaTimer = null;
+        if (this.isActiveMountToken(mountToken)) {
+          void this.hydratePauseOverlayMeta();
+        }
+      }, delayMs ?? PAUSE_OVERLAY_META_MAX_WAIT_MS);
     },
     async hydratePauseOverlayMeta() {
       const itemId = String(this.params?.itemId || "").trim();
