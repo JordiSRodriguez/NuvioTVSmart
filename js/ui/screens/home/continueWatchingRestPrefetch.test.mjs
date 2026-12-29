@@ -85,6 +85,16 @@ test("browsing past cards searches nothing", async (t) => {
   assert.deepEqual(searched, []);
 });
 
+test("an episode that is not out and an id still to translate search nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const upcoming = { ...episode, isNextUp: true, hasAired: false };
+  for (const item of [upcoming, { ...movie, contentId: "tmdb:1", videoId: "tmdb:1" }]) {
+    assert.equal(scheduleContinueWatchingRestPrefetch(createScreen(item), { load }), false);
+    await rest(t);
+  }
+  assert.deepEqual(searched, []);
+});
+
 test("leaving Home, or a card that opens its details, searches nothing", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const screen = createScreen(movie);

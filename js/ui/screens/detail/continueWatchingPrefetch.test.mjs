@@ -16,12 +16,17 @@ const { prefetchContinueWatchingPlayback } = await import("./continueWatchingPre
 const search = streamRepository.getStreamsFromAllAddons;
 const settings = PlayerSettingsStore.get;
 let searches;
+let signals;
 
 beforeEach(() => {
   searches = [];
+  signals = [];
   Router.resolveRouteScreen = () => null;
   streamRepository.getStreamsFromAllAddons = async (...args) => {
-    searches.push(args);
+    const [type, videoId, { signal, speculative, ...options }] = args;
+    assert.equal(speculative, true);
+    signals.push(signal);
+    searches.push([type, videoId, options]);
     return { status: "success", data: [] };
   };
 });
@@ -65,6 +70,33 @@ test("a series without a known episode waits for its details", () => {
     false
   );
   assert.deepEqual(searches, []);
+});
+
+test("a title whose id was translated searches only what the metadata will name", () => {
+  const renamed = { itemId: "tt3", originalItemId: "tmdb:3" };
+  assert.equal(open({ ...renamed, itemType: "movie", resumeVideoId: "tmdb:3" }), true);
+  assert.equal(
+    open({
+      ...renamed,
+      itemType: "series",
+      resumeVideoId: "tmdb:3:1:2",
+      resumeSeason: 1,
+      resumeEpisode: 2
+    }),
+    false
+  );
+  assert.deepEqual(searches, [["movie", "tt3", { itemId: "tt3", season: null, episode: null }]]);
+});
+
+test("opening the same card keeps its search and any other title gives it up", () => {
+  open({ itemId: "tt4", itemType: "movie" });
+  open({ itemId: "tt4", itemType: "movie" });
+  assert.equal(signals[1], signals[0]);
+  assert.equal(signals[0].aborted, false);
+  open({ itemId: "tt5", itemType: "movie" });
+  assert.equal(signals[0].aborted, true);
+  prefetchContinueWatchingPlayback({ itemId: "tt6", itemType: "movie" });
+  assert.equal(signals[2].aborted, true);
 });
 
 test("an ordinary details page and a remembered link search nothing", () => {

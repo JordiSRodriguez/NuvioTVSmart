@@ -241,8 +241,15 @@ export function createMetaDetailsScreenMethods03() {
       // Playback opens at once: drawing the page and loading its extras would only
       // hold it back. Back loads the page again (hydrateFromRouteState).
       if (trackingReady && this.params?.autoOpenContinueWatching && !this.autoOpenedContinueWatchingStream && !this.isBackNavigation) {
-        this.maybeAutoOpenContinueWatchingStream();
-        return;
+        // The page stays as the way out when the sources screen cannot load.
+        const canOpen = await this.canOpenStreamScreen?.();
+        if (token !== this.detailLoadToken) {
+          return;
+        }
+        if (canOpen !== false) {
+          this.maybeAutoOpenContinueWatchingStream();
+          return;
+        }
       }
       this.render(meta);
       this.applyPreferredEpisodeFocus?.();

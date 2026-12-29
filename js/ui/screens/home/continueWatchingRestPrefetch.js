@@ -30,6 +30,9 @@ export function scheduleContinueWatchingRestPrefetch(screen, { load = loadPrefet
   const item = focusedItem(screen);
   if (
     !item ||
+    // Not out yet, or an id that the details page may still translate.
+    (item.isNextUp && item.hasAired === false) ||
+    /^tmdb:/i.test(item.contentId) ||
     isCloudContinueWatchingItem(item) ||
     continueWatchingClickOpensDetails(screen.layoutPrefs?.continueWatchingClickAction, item)
   ) {

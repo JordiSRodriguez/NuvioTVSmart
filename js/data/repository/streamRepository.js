@@ -208,6 +208,7 @@ class StreamRepository {
     return this.streamSearchSessions.observe(requestKey, {
       forceRefresh: options?.forceRefresh === true,
       signal: options?.signal || null,
+      speculative: options?.speculative === true,
       onAddon: options?.onAddon,
       onChunk: options?.onChunk,
       producer: ({ signal, emitAddon, emitChunk, emitResult }) =>
@@ -568,6 +569,8 @@ class StreamRepository {
       }
     })();
     const pluginTask = (async () => {
+      // Nothing to wait for: a pause must not keep the search open.
+      if (!PluginManager.hasCompatibleScrapers(type)) return [];
       try {
         const progressivePluginGroups = [];
         while (acceptPluginChunks && !pluginAbortController?.signal.aborted) {

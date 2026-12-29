@@ -68,7 +68,9 @@ function safeNotify(callback, value, message) {
  * in-flight/completed result across the stream route and the player source
  * panel. This is the JavaScript equivalent of Android's
  * StreamSearchSessionCache: profile/source configuration are part of the key,
- * failed-only sessions are not retained, and completed entries expire quickly.
+ * failed-only sessions are not retained, and entries expire quickly, finished or
+ * not. A speculative search (made before anyone opened the title) is dropped when
+ * its caller gives up and nobody has joined it.
  */
 export class StreamSearchSessionCache {
   constructor({
@@ -84,7 +86,14 @@ export class StreamSearchSessionCache {
 
   observe(
     key,
-    { forceRefresh = false, signal = null, onAddon = null, onChunk = null, producer } = {}
+    {
+      forceRefresh = false,
+      signal = null,
+      speculative = false,
+      onAddon = null,
+      onChunk = null,
+      producer
+    } = {}
   ) {
     if (signal?.aborted) {
       return Promise.resolve(EMPTY_RESULT);
@@ -96,6 +105,7 @@ export class StreamSearchSessionCache {
     const normalizedKey = normalizeKey(key);
     const selected = this.acquire(normalizedKey, Boolean(forceRefresh), producer);
     const subscriber = { onAddon, onChunk };
+    if (!speculative) selected.wanted = true;
 
     if (selected.completed) {
       this.replayCompleted(selected, subscriber);
@@ -115,6 +125,9 @@ export class StreamSearchSessionCache {
     const abortSubscriber = () => {
       removeSubscriber();
       resolveAborted?.(EMPTY_RESULT);
+      if (!selected.wanted && !selected.subscribers.size && !selected.completed) {
+        this.discard(selected);
+      }
     };
     signal?.addEventListener?.("abort", abortSubscriber, { once: true });
 
@@ -157,6 +170,8 @@ export class StreamSearchSessionCache {
       subscribers: new Set(),
       addons: [],
       chunks: [],
+      wanted: false,
+      startedAt: this.now(),
       completed: false,
       invalidated: false,
       result: null,
@@ -272,6 +287,14 @@ export class StreamSearchSessionCache {
     }
   }
 
+  discard(session) {
+    const id = keyString(session.key);
+    if (this.sessions.get(id) === session) {
+      this.sessions.delete(id);
+    }
+    this.invalidate(session);
+  }
+
   removeObsolete(requestedKey) {
     const normalized = normalizeKey(requestedKey);
     [...this.sessions.entries()].forEach(([id, session]) => {
@@ -295,7 +318,8 @@ export class StreamSearchSessionCache {
   removeExpired() {
     const now = this.now();
     [...this.sessions.entries()].forEach(([id, session]) => {
-      if (session.completedAt != null && now - session.completedAt >= this.completedTtlMs) {
+      // A search that waits for paused plugins does not finish; its links age too.
+      if (now - (session.completedAt ?? session.startedAt) >= this.completedTtlMs) {
         this.sessions.delete(id);
         this.invalidate(session);
       }
