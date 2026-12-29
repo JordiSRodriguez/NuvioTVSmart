@@ -668,7 +668,9 @@ function canEnterBehindSplash(profiles) {
   if (
     typeof guard?.holdSplash !== "function" ||
     !guard.isSplashVisible?.() ||
-    hasSelectedProfileThisSession
+    hasSelectedProfileThisSession ||
+    // A title asked for at launch opens once; a PIN reported later would lose it.
+    hasPendingLaunchDeepLink()
   ) {
     return false;
   }

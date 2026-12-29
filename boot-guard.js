@@ -170,19 +170,30 @@
     }
   }
 
-  // The screen behind a held splash is not confirmed yet: only Back works, as
-  // during the launch intro.
+  // The screen behind a held splash is not confirmed yet, so it must not react
+  // to anything. Unlike the launch intro, Back is blocked too: it would act on
+  // that screen instead of closing the app.
   function blockKeysWhileHeld(event) {
-    blockKeys(event, splashHeld);
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function setSplashHeld(held) {
+    splashHeld = held;
+    if (held) {
+      window.addEventListener("keydown", blockKeysWhileHeld, true);
+    } else {
+      window.removeEventListener("keydown", blockKeysWhileHeld, true);
+    }
+    // The splash lets the pointer through (css/base.css).
+    if (splash) {
+      splash.style.pointerEvents = held ? "auto" : "";
+    }
   }
 
   function blockKeysDuringLaunchIntro(event) {
-    blockKeys(event, launchIntro);
-  }
-
-  function blockKeys(event, blocked) {
     var key = event.keyCode;
-    if (blocked && key !== 8 && key !== 27 && key !== 461 && key !== 10009) {
+    if (launchIntro && key !== 8 && key !== 27 && key !== 461 && key !== 10009) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -256,6 +267,9 @@
 
   function removeSplash() {
     clearLaunchIntro();
+    if (splashHeld) {
+      setSplashHeld(false);
+    }
     if (splash && splash.parentNode) {
       splash.parentNode.removeChild(splash);
     }
@@ -1211,16 +1225,14 @@
       if (!guard.isSplashVisible() || splashHeld) {
         return;
       }
-      splashHeld = true;
-      window.addEventListener("keydown", blockKeysWhileHeld, true);
+      setSplashHeld(true);
     },
 
     releaseSplash: function releaseSplash() {
       if (!splashHeld) {
         return;
       }
-      splashHeld = false;
-      window.removeEventListener("keydown", blockKeysWhileHeld, true);
+      setSplashHeld(false);
       hidePendingSplash();
     },
 

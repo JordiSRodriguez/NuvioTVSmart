@@ -110,7 +110,9 @@ function createHarness({
       if (type === "keydown") keyListeners.push(listener);
     },
     removeEventListener(type, listener) {
-      if (type === "keydown") assert.ok(keyListeners.includes(listener));
+      if (type !== "keydown") return;
+      assert.ok(keyListeners.includes(listener));
+      keyListeners.splice(keyListeners.indexOf(listener), 1);
     },
     clearTimeout() {},
     document,
@@ -438,7 +440,9 @@ test("the intro plays while Home loads and never waits for it", () => {
   assert.match(splash.innerHTML, /ic_splash_logo/);
   let blocked = 0;
   const key = (keyCode) =>
-    keyListeners[0]({ keyCode, preventDefault: () => blocked++, stopPropagation() {} });
+    keyListeners.forEach((listener) =>
+      listener({ keyCode, preventDefault: () => blocked++, stopPropagation() {} })
+    );
   key(13);
   key(10009);
   assert.equal(blocked, 1);
@@ -658,8 +662,18 @@ test("unsupported device controls are never covered by launch artwork", () => {
   assert.equal(buttons(document)[0].textContent, "Close");
 });
 
-test("a held splash outlives ready and the intro, and blocks every key but Back", () => {
-  const { guard, timers, requests, keyListeners } = createHarness({
+function pressKeys(keyListeners, ...keyCodes) {
+  let blocked = 0;
+  keyCodes.forEach((keyCode) =>
+    keyListeners.forEach((listener) =>
+      listener({ keyCode, preventDefault: () => blocked++, stopPropagation() {} })
+    )
+  );
+  return blocked;
+}
+
+test("a held splash outlives ready and the intro, and blocks every key and the pointer", () => {
+  const { document, guard, timers, requests, keyListeners } = createHarness({
     launchIntro: true,
     userAgent: MODERN_TV
   });
@@ -668,17 +682,14 @@ test("a held splash outlives ready and the intro, and blocks every key but Back"
   requests[0].onload();
   guard.ready(false);
   timers.find((timer) => timer.delay === 1350).callback();
+  const splash = document.getElementById("nuvio-startup-splash");
   assert.equal(guard.isSplashVisible(), true);
-  let blocked = 0;
-  const key = (keyCode) =>
-    keyListeners.forEach((listener) =>
-      listener({ keyCode, preventDefault: () => blocked++, stopPropagation() {} })
-    );
-  key(13);
-  key(461);
-  assert.equal(blocked, 1);
+  assert.equal(splash.style.pointerEvents, "auto");
+  assert.equal(pressKeys(keyListeners, 13, 461), 2);
   guard.releaseSplash();
+  assert.equal(splash.style.pointerEvents, "");
   assert.equal(guard.isSplashVisible(), false);
+  assert.equal(pressKeys(keyListeners, 13, 461), 0);
 });
 
 test("releasing a held splash before Home is ready does not uncover it", () => {
@@ -688,4 +699,12 @@ test("releasing a held splash before Home is ready does not uncover it", () => {
   assert.equal(guard.isSplashVisible(), true);
   guard.ready(false);
   assert.equal(guard.isSplashVisible(), false);
+});
+
+test("a boot error during the hold leaves its buttons usable", () => {
+  const { guard, keyListeners } = createHarness({});
+  guard.holdSplash();
+  guard.fail("Something went wrong", "SyntaxError", "BOOT-RUNTIME");
+  assert.equal(pressKeys(keyListeners, 13), 0);
+  guard.releaseSplash();
 });
