@@ -30,6 +30,7 @@
   var launchIntro = null;
   var launchMode = "animate";
   var pendingSplashHide = false;
+  var splashHeld = false;
 
   // Keep in sync with js/data/local/appIconSettings.js: the selected launcher
   // icon picks its matching static frame and animated WebP intro.
@@ -162,9 +163,26 @@
     window.setTimeout(removeSplash, 400);
   }
 
+  function hidePendingSplash() {
+    if (pendingSplashHide && !launchIntro && !splashHeld && guard.isSplashVisible()) {
+      pendingSplashHide = false;
+      hideSplash();
+    }
+  }
+
+  // The screen behind a held splash is not confirmed yet: only Back works, as
+  // during the launch intro.
+  function blockKeysWhileHeld(event) {
+    blockKeys(event, splashHeld);
+  }
+
   function blockKeysDuringLaunchIntro(event) {
+    blockKeys(event, launchIntro);
+  }
+
+  function blockKeys(event, blocked) {
     var key = event.keyCode;
-    if (launchIntro && key !== 8 && key !== 27 && key !== 461 && key !== 10009) {
+    if (blocked && key !== 8 && key !== 27 && key !== 461 && key !== 10009) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -186,10 +204,7 @@
     splash.className = animated
       ? "is-launch-intro is-launch-intro-done"
       : "is-launch-intro is-launch-intro-static";
-    if (pendingSplashHide) {
-      pendingSplashHide = false;
-      hideSplash();
-    }
+    hidePendingSplash();
   }
 
   function startLaunchIntro() {
@@ -1191,6 +1206,24 @@
       return launchMode !== "off";
     },
 
+    // Keeps the splash up, whatever ready() says, until releaseSplash().
+    holdSplash: function holdSplash() {
+      if (!guard.isSplashVisible() || splashHeld) {
+        return;
+      }
+      splashHeld = true;
+      window.addEventListener("keydown", blockKeysWhileHeld, true);
+    },
+
+    releaseSplash: function releaseSplash() {
+      if (!splashHeld) {
+        return;
+      }
+      splashHeld = false;
+      window.removeEventListener("keydown", blockKeysWhileHeld, true);
+      hidePendingSplash();
+    },
+
     ready: function ready(waitForHome) {
       if (active) {
         active = false;
@@ -1198,11 +1231,8 @@
       }
       // Without the Startup Splash, Home shows its own loader (Android TV).
       if ((!waitForHome || launchMode === "off") && guard.isSplashVisible()) {
-        if (launchIntro) {
-          pendingSplashHide = true;
-        } else {
-          hideSplash();
-        }
+        pendingSplashHide = true;
+        hidePendingSplash();
       }
     },
 

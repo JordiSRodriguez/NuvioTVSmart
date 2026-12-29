@@ -34,6 +34,7 @@ import { ThemeManager } from "./ui/theme/themeManager.js";
 import { renderAppShell } from "./bootstrap/renderAppShell.js";
 import { renderAddonRemotePage } from "./bootstrap/renderAddonRemotePage.js";
 import { warmStreamingLibs } from "./runtime/loadStreamingLibs.js";
+import { enterBehindSplash } from "./core/profile/profileLockGate.js";
 import { runAfterFirstHomePaint } from "./runtime/startupScheduler.js";
 import { Platform } from "./platform/index.js";
 import { TizenCapabilities } from "./platform/tizen/tizenCapabilities.js";
@@ -537,18 +538,20 @@ function raceWithTimeout(promise, timeoutMs) {
 // the PIN is still required, exactly as an immediate answer would have.
 function enforceLateProfileLock(lockStatePull, profileId) {
   void lockStatePull
-    .then((pinStates) => {
-      if (!hasProfilePin(pinStates, profileId)) return;
-      if (String(ProfileManager.getActiveProfileId()) !== String(profileId)) return;
-      if (Router.getCurrent() === "profileSelection") return;
-      console.warn("Profile lock state arrived after routing; opening the profile picker");
-      void Router.navigate(
-        "profileSelection",
-        { skipInitialProfileSync: true, profilePinEnabled: pinStates },
-        { replaceHistory: true, skipStackPush: true }
-      );
-    })
+    .then((pinStates) => openPickerForLockedProfile(pinStates, profileId))
     .catch(() => {});
+}
+
+async function openPickerForLockedProfile(pinStates, profileId) {
+  if (!hasProfilePin(pinStates, profileId)) return;
+  if (String(ProfileManager.getActiveProfileId()) !== String(profileId)) return;
+  if (Router.getCurrent() === "profileSelection") return;
+  console.warn("Profile lock state arrived after routing; opening the profile picker");
+  await Router.navigate(
+    "profileSelection",
+    { skipInitialProfileSync: true, profilePinEnabled: pinStates },
+    { replaceHistory: true, skipStackPush: true }
+  );
 }
 
 async function shouldShowProfileSelection() {
@@ -658,8 +661,42 @@ async function enterWithLastProfile({ restoreWebOsRoute = false } = {}) {
   }
 }
 
+// The cached lock state says the last profile has no PIN and the splash still
+// covers the screen: the only thing left to wait for is the live answer.
+function canEnterBehindSplash() {
+  const guard = globalThis.NuvioBootGuard;
+  if (
+    typeof guard?.holdSplash !== "function" ||
+    !guard.isSplashVisible?.() ||
+    hasSelectedProfileThisSession ||
+    !ProfileManager.isRememberLastProfileEnabled() ||
+    !ProfileManager.hasEverSelectedProfile()
+  ) {
+    return false;
+  }
+  const cachedPinStates = ProfileSyncService.getCachedProfileLockStates();
+  return (
+    cachedPinStates !== null && !hasProfilePin(cachedPinStates, ProfileManager.getActiveProfileId())
+  );
+}
+
 async function routeAfterAuthentication() {
   loginTrace("authenticated route begin", { currentRoute: Router.getCurrent() || "" });
+  await ProfileManager.getProfiles();
+  if (canEnterBehindSplash()) {
+    const guard = globalThis.NuvioBootGuard;
+    const profileId = ProfileManager.getActiveProfileId();
+    await enterBehindSplash({
+      enter: () => enterWithLastProfile({ restoreWebOsRoute: true }),
+      lockStatePull: ProfileSyncService.pullProfileLockStates(),
+      timeoutMs: PROFILE_LOCK_STATE_WAIT_MS,
+      isLocked: (pinStates) => hasProfilePin(pinStates, profileId),
+      openPicker: (pinStates) => openPickerForLockedProfile(pinStates, profileId),
+      holdSplash: () => guard.holdSplash(),
+      releaseSplash: () => guard.releaseSplash()
+    });
+    return;
+  }
   const profileRoute = await shouldShowProfileSelection();
   loginTrace("authenticated route profile decision", { show: profileRoute.show === true });
   if (profileRoute.show) {

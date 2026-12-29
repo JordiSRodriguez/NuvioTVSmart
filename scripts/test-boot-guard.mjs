@@ -110,7 +110,7 @@ function createHarness({
       if (type === "keydown") keyListeners.push(listener);
     },
     removeEventListener(type, listener) {
-      if (type === "keydown") assert.equal(keyListeners[0], listener);
+      if (type === "keydown") assert.ok(keyListeners.includes(listener));
     },
     clearTimeout() {},
     document,
@@ -656,4 +656,36 @@ test("unsupported device controls are never covered by launch artwork", () => {
   guard.runCompatibilityGate(options, () => {});
   assert.equal(document.getElementById("nuvio-startup-splash"), null);
   assert.equal(buttons(document)[0].textContent, "Close");
+});
+
+test("a held splash outlives ready and the intro, and blocks every key but Back", () => {
+  const { guard, timers, requests, keyListeners } = createHarness({
+    launchIntro: true,
+    userAgent: MODERN_TV
+  });
+  guard.holdSplash();
+  endLaunchHold(timers);
+  requests[0].onload();
+  guard.ready(false);
+  timers.find((timer) => timer.delay === 1350).callback();
+  assert.equal(guard.isSplashVisible(), true);
+  let blocked = 0;
+  const key = (keyCode) =>
+    keyListeners.forEach((listener) =>
+      listener({ keyCode, preventDefault: () => blocked++, stopPropagation() {} })
+    );
+  key(13);
+  key(461);
+  assert.equal(blocked, 1);
+  guard.releaseSplash();
+  assert.equal(guard.isSplashVisible(), false);
+});
+
+test("releasing a held splash before Home is ready does not uncover it", () => {
+  const { guard } = createHarness({});
+  guard.holdSplash();
+  guard.releaseSplash();
+  assert.equal(guard.isSplashVisible(), true);
+  guard.ready(false);
+  assert.equal(guard.isSplashVisible(), false);
 });
