@@ -30,6 +30,10 @@ import { createHomeScreenMethods29 } from "./homeScreenMethods-29-setup-modern-t
 import { createHomeScreenMethods30 } from "./homeScreenMethods-30-cleanup.js";
 import { createHomeScreenMethods31 } from "./homeScreenMethods-31-modern-row-fade.js";
 import { createHomeRowCompletionMethods } from "./homeRowCompletion.js";
+import {
+  cancelContinueWatchingRestPrefetch,
+  scheduleContinueWatchingRestPrefetch
+} from "./continueWatchingRestPrefetch.js";
 import { Router } from "../../navigation/routerState.js";
 
 export * from "./homeScreenContext.js";
@@ -65,5 +69,11 @@ export const HomeScreen = {
   ...createHomeScreenMethods29(),
   ...createHomeScreenMethods30(),
   ...createHomeScreenMethods31(),
-  ...createHomeRowCompletionMethods({ isHomeActive: () => Router.getCurrent() === "home" })
+  ...createHomeRowCompletionMethods({ isHomeActive: () => Router.getCurrent() === "home" }),
+  scheduleContinueWatchingRestPrefetch() {
+    return scheduleContinueWatchingRestPrefetch(this);
+  },
+  cancelContinueWatchingRestPrefetch() {
+    cancelContinueWatchingRestPrefetch(this);
+  }
 };
